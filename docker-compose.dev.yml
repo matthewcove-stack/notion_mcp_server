@@ -1,0 +1,93 @@
+version: "3.8"
+
+services:
+  postgres-dev:
+    image: postgres:15-alpine
+    container_name: notion-assistant-db-dev
+    environment:
+      POSTGRES_USER: notion_assistant
+      POSTGRES_PASSWORD: dev_password
+      POSTGRES_DB: notion_assistant
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U notion_assistant"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - assistant-dev-network
+    restart: unless-stopped
+
+  redis-dev:
+    image: redis:7-alpine
+    container_name: notion-assistant-redis-dev
+    volumes:
+      - redis_dev_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - assistant-dev-network
+    restart: unless-stopped
+
+  assistant-api-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.assistant
+    container_name: notion_mcp_server-web
+    expose:
+      - "8001"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://notion_assistant:dev_password@postgres-dev:5432/notion_assistant
+      - REDIS_URL=redis://redis-dev:6379/1
+      - DEBUG=true
+      - ENVIRONMENT=development
+      - JWT_SECRET_KEY=${DEV_JWT_SECRET_KEY:-dev-secret-key-change-in-production}
+      - TOKEN_ENCRYPTION_KEY=${DEV_TOKEN_ENCRYPTION_KEY:-7fWGPq8VxK5uR2tN9mL3sH6jC1bF4wE8yD0pA5vQ7gI=}
+      - NOTION_OAUTH_CLIENT_ID=${DEV_NOTION_OAUTH_CLIENT_ID}
+      - NOTION_OAUTH_CLIENT_SECRET=${DEV_NOTION_OAUTH_CLIENT_SECRET}
+      - NOTION_OAUTH_REDIRECT_URI=${DEV_NOTION_OAUTH_REDIRECT_URI:-http://notion-mcp-server.localtest.me:8080/auth/notion/callback}
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    depends_on:
+      postgres-dev:
+        condition: service_healthy
+      redis-dev:
+        condition: service_healthy
+    volumes:
+      - ./assistant:/app/assistant
+      - ./alembic:/app/alembic
+      - ./alembic.ini:/app/alembic.ini
+    networks:
+      - assistant-dev-network
+      - edge
+    restart: unless-stopped
+    command: >
+      sh -c "
+        echo 'Waiting for database...' &&
+        sleep 5 &&
+        echo 'Running migrations...' &&
+        alembic upgrade head &&
+        echo 'Starting development server...' &&
+        uvicorn assistant.main:app --host 0.0.0.0 --port 8001 --reload
+      "
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health').read()"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+networks:
+  assistant-dev-network:
+    driver: bridge
+  edge:
+    external: true
+    name: edge
+
+volumes:
+  postgres_dev_data:
+  redis_dev_data:
+

@@ -69,3 +69,12 @@ Local MCP-style server enabling ChatGPT voice commands to create, query and mana
 
 See `SPEC.md` for the complete specification and roadmap.
 
+
+## Local Dev (Dev Edge Standard)
+Use the shared edge proxy instead of localhost port bindings.
+
+- Start proxy: `docker compose -f ../dev_edge_proxy/edge-proxy/compose.yml up -d`
+- Start dev stack: `docker compose -f docker-compose.dev.yml up -d`
+- App URL: `http://notion-mcp-server.localtest.me:8080`
+- Scripts/tests: set `DEV_BASE_URL=http://notion-mcp-server.localtest.me:8080`
+
